@@ -1,18 +1,20 @@
 import json
 import re
-from functools import lru_cache
-from pathlib import Path
-
-import pandas as pd
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
-from shapely.geometry import mapping, shape
 import time
 from datetime import datetime
+from functools import lru_cache
+from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-BASE = Path(__file__).resolve().parents[1]   # C:\p1
+import pandas as pd
+import shapely
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
+from shapely.geometry import mapping, shape
+
+# Project folder (the parent of backend/)
+BASE = Path(__file__).resolve().parents[1]
 RAW = BASE / "raw"
 PROC = BASE / "processed"
 HERE = Path(__file__).resolve().parent
@@ -61,13 +63,19 @@ def monthly():
 
 @lru_cache(maxsize=1)
 def boundaries():
-    """District polygons, simplified so the map loads quickly."""
+    """District polygons. Repaired, and simplified together so neighbouring
+    districts share borders (no gaps or slivers when zoomed in)."""
     with open(RAW / "gadm41_IND_2.json", encoding="utf-8") as f:
         g = json.load(f)
+    geoms = [shapely.make_valid(shape(ft["geometry"])) for ft in g["features"]]
+    try:
+        geoms = shapely.coverage_simplify(geoms, 0.003)
+    except AttributeError:
+        # older Shapely: fall back to per-district simplification
+        geoms = [gm.simplify(0.003, preserve_topology=True) for gm in geoms]
     feats = []
-    for ft in g["features"]:
+    for ft, geom in zip(g["features"], geoms):
         p = ft["properties"]
-        geom = shape(ft["geometry"]).simplify(0.02, preserve_topology=True)
         feats.append({
             "type": "Feature",
             "geometry": mapping(geom),
@@ -187,12 +195,12 @@ def dry_regions(top: int = Query(20, ge=1, le=100)):
     return clean(d[["match_key", "state", "district", "dryness_score",
                     "dry_chance_all_years", "mean_rain_train"]])
 
-
 @app.get("/map/rainfall")
 def map_rainfall(year: int = Query(..., ge=1901, le=2025)):
     a = annual()
     a = a[(a.year == year) & a.rain_mm.notna()]
     return clean(a[["match_key", "rain_mm"]].round(1))
+
 
 
 @app.get("/map/dryness")
@@ -224,6 +232,7 @@ def temperature(gid: str, year: int | None = None):
         t = t[t.year == year]
     return {"GID_2": gid, "state": name["state"], "district": name["district"],
             "rows": clean(t[["year", "month", "tmax_mean"]])}
+
 
 # ---------- Live forecast (Phase 7) ----------
 
@@ -311,7 +320,6 @@ def live(gid: str):
     return result
 
 
-
 # ---------- Landslides (Phase 5) ----------
 
 def _ls_file(kind):
@@ -350,7 +358,6 @@ def landslides(gid: str, year_from: int = Query(2007, ge=2007, le=2017),
     ev = ls_events()
     ev = ev[(ev.GID_2 == gid) & (ev.year >= year_from) & (ev.year <= year_to)]
     recent = ev.sort_values("event_date", ascending=False).head(15).copy()
-    recent = ev.sort_values("event_date", ascending=False).head(15).copy()
     recent["event_date"] = recent["event_date"].dt.strftime("%Y-%m-%d")
     recent["landslide_category"] = recent["landslide_category"].fillna("unknown")
     return {
@@ -361,7 +368,6 @@ def landslides(gid: str, year_from: int = Query(2007, ge=2007, le=2017),
         "by_year": clean(y[["year", "events"]]),
         "recent_events": clean(recent[["event_date", "landslide_category"]]),
     }
-
 
 
 # ---------- Rainfall type and unusual years (Phase 6) ----------
@@ -397,3 +403,16 @@ def map_unusual(year: int = Query(..., ge=1901, le=2025)):
     u = unusual()
     u = u[u.year == year]
     return clean(u[["GID_2", "flag", "annual_mm", "p10_mm", "p90_mm"]])
+
+
+# ---------- Externally administered areas (context only, no data) ----------
+
+@lru_cache(maxsize=1)
+def external_boundaries():
+    with open(PROC / "external_boundaries.geojson", encoding="utf-8") as f:
+        return json.load(f)
+
+
+@app.get("/external-boundaries")
+def get_external_boundaries():
+    return external_boundaries()

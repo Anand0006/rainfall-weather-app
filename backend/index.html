@@ -2,62 +2,470 @@
 <html>
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>India District Weather Map</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
-  body { margin: 0; font-family: Segoe UI, Arial, sans-serif; }
-  #panel { position: absolute; top: 0; bottom: 0; left: 0; width: 280px;
-           padding: 14px; box-sizing: border-box; background: #f7f9fc;
-           border-right: 1px solid #ccd; overflow: auto; z-index: 500; }
-  #map { position: absolute; top: 0; bottom: 0; left: 280px; right: 0; }
-  select, input[type=range] { width: 100%; margin: 6px 0 12px; }
-  select { padding: 6px; }
-  #legendBar { height: 14px; border: 1px solid #999; margin: 4px 0; }
-  #legendLabels { display: flex; justify-content: space-between; font-size: 12px; }
-  #info { font-size: 14px; line-height: 1.5; margin-top: 10px; }
+  /* ---------- Theme variables (orange accent) ---------- */
+  :root {
+    --accent: #ea580c; --accent-dark: #c2410c; --accent-soft: #fb923c;
+    --hdr1: #9a3412; --hdr2: #ea580c;
+    --page-bg: #ffffff; --map-bg: #dfe6ee;
+    --glass: rgba(255, 255, 255, 0.78);
+    --card: rgba(255, 255, 255, 0.9);
+    --ink: #1e293b; --muted: #5b6b7f; --note: #666666;
+    --strong: #9a3412; --warn: #8a4b00;
+    --border: #e5d5c8; --divider: #f1e4da; --input-bg: #ffffff;
+    --shadow: rgba(154, 52, 18, 0.14);
+    --tip-bg: rgba(124, 45, 18, 0.92);
+    --focus-ring: rgba(234, 88, 12, 0.18);
+    --hover-row: #fff1e6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --accent: #fb923c; --accent-dark: #ea580c; --accent-soft: #fdba74;
+      --hdr1: #431407; --hdr2: #9a3412;
+      --page-bg: #0b1220; --map-bg: #1a2638;
+      --glass: rgba(15, 27, 45, 0.8);
+      --card: rgba(22, 35, 58, 0.92);
+      --ink: #e2e8f0; --muted: #94a3b8; --note: #94a3b8;
+      --strong: #fdba74; --warn: #fbbf24;
+      --border: #3f3a36; --divider: #292524; --input-bg: #1c1917;
+      --shadow: rgba(0, 0, 0, 0.55);
+      --tip-bg: rgba(28, 25, 23, 0.95);
+      --focus-ring: rgba(251, 146, 60, 0.24);
+      --hover-row: #2a211b;
+    }
+  }
+  :root[data-theme="dark"] {
+    --accent: #fb923c; --accent-dark: #ea580c; --accent-soft: #fdba74;
+    --hdr1: #431407; --hdr2: #9a3412;
+    --page-bg: #0b1220; --map-bg: #1a2638;
+    --glass: rgba(15, 27, 45, 0.8);
+    --card: rgba(22, 35, 58, 0.92);
+    --ink: #e2e8f0; --muted: #94a3b8; --note: #94a3b8;
+    --strong: #fdba74; --warn: #fbbf24;
+    --border: #3f3a36; --divider: #292524; --input-bg: #1c1917;
+    --shadow: rgba(0, 0, 0, 0.55);
+    --tip-bg: rgba(28, 25, 23, 0.95);
+    --focus-ring: rgba(251, 146, 60, 0.24);
+    --hover-row: #2a211b;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    color: var(--ink); background: var(--page-bg);
+  }
+
+  /* ---------- Side panel: glass card ---------- */
+  #panel {
+    position: absolute; top: 0; bottom: 0; left: 0; width: 300px;
+    padding: 0 16px 16px; background: var(--glass); overflow: auto; z-index: 500;
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    box-shadow: 4px 0 18px var(--shadow);
+    animation: slideIn 0.35s ease-out;
+  }
+  #panel h3 {
+    margin: 0 -16px 14px; padding: 16px; color: #fff; font-size: 17px; font-weight: 700;
+    background: linear-gradient(135deg, var(--hdr1), var(--hdr2)); letter-spacing: 0.2px;
+    border-radius: 0 0 12px 0;
+  }
+  #panel label { font-size: 13px; color: var(--muted); font-weight: 600; }
+  .section { margin-top: 10px; }
+  .muted-note { font-size: 11px; color: var(--note); margin-top: 6px; line-height: 1.4; }
+
+  /* Visually hidden but still available to screen readers and to the code */
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+  }
+
+  /* Theme toggle row */
+  .theme-row {
+    display: flex; align-items: center; justify-content: space-between;
+    margin: 0 0 12px; padding: 8px 10px;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--input-bg);
+  }
+  .theme-row span { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .switch { position: relative; width: 40px; height: 22px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .slider {
+    position: absolute; inset: 0; border-radius: 22px; cursor: pointer;
+    background: #94a3b8; transition: background 0.25s ease;
+  }
+  .slider::before {
+    content: ""; position: absolute; height: 16px; width: 16px; left: 3px; top: 3px;
+    border-radius: 50%; background: #fff; transition: transform 0.25s ease;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+  }
+  .switch input:checked + .slider { background: var(--accent); }
+  .switch input:checked + .slider::before { transform: translateX(18px); }
+  .switch input:focus-visible + .slider { box-shadow: 0 0 0 3px var(--focus-ring); }
+
+  /* Search */
+  #search {
+    width: 100%; padding: 9px 12px; font-size: 14px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--input-bg); color: var(--ink);
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  #search:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring); }
+  #searchResults { margin-top: 6px; }
+  .search-hit {
+    display: block; width: 100%; text-align: left; padding: 7px 10px; font-size: 13px;
+    border: none; background: transparent; color: var(--ink); border-radius: 8px; cursor: pointer;
+    transition: background 0.2s;
+  }
+  .search-hit:hover, .search-hit:focus { background: var(--hover-row); outline: none; }
+
+  /* Form controls */
+  select {
+    width: 100%; margin: 6px 0 12px; padding: 8px 10px; font-size: 14px;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--input-bg); color: var(--ink);
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  select:hover, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring); }
+  input[type=range] { width: 100%; margin: 6px 0 12px; accent-color: var(--accent); cursor: pointer; }
+
+  /* Year row with play button */
+  .year-row { display: flex; align-items: center; gap: 8px; }
+  .year-row input[type=range] { flex: 1; margin-bottom: 0; }
+  .icon-btn {
+    width: 34px; height: 34px; flex: none; border-radius: 50%; border: none; cursor: pointer;
+    background: var(--accent); color: #fff; font-size: 13px; display: flex;
+    align-items: center; justify-content: center; transition: transform 0.15s ease, background 0.2s;
+  }
+  .icon-btn:hover { transform: scale(1.08); }
+  .icon-btn:active { transform: scale(0.94); }
+  .icon-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus-ring); }
+  .icon-btn.playing { background: var(--accent-dark); animation: pulse 1.2s ease-in-out infinite; }
+
+  /* Legend card */
+  #legendBar {
+    height: 14px; margin: 6px 0 4px; border-radius: 7px;
+    box-shadow: inset 0 0 0 1px rgba(127,127,127,0.25);
+    transition: background 0.4s ease;
+  }
+  #legendLabels { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+  .badge {
+    display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: var(--input-bg); border: 1px solid var(--border); color: var(--ink);
+  }
+  .badge.pop { animation: pop 0.35s ease-out; }
+  #legendName { font-size: 12px; line-height: 1.4; color: var(--muted); margin-top: 4px; }
+
+  /* Toggle row */
+  .check-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--input-bg);
+    font-size: 13px; font-weight: 600; color: var(--muted); margin-top: 6px;
+  }
+  .button-row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .soft-btn {
+    padding: 7px 10px; font-size: 12px; font-weight: 600; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--input-bg); color: var(--ink);
+    transition: border-color 0.2s, background 0.2s, transform 0.15s;
+  }
+  .soft-btn:hover, .soft-btn:focus-visible { border-color: var(--accent); outline: none; }
+  .soft-btn:active { transform: scale(0.96); }
+  .soft-btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  /* Details panel */
+  #info { font-size: 14px; line-height: 1.55; margin-top: 10px; color: var(--ink); }
+  #info.fade { animation: fadeUp 0.3s ease-out; }
+  #info b { color: var(--strong); }
+  hr { border: none; border-top: 1px solid var(--divider); margin: 12px 0; }
+
+  /* Loading skeleton */
+  .skeleton {
+    height: 12px; border-radius: 6px; margin: 8px 0;
+    background: linear-gradient(90deg, var(--divider) 25%, var(--border) 50%, var(--divider) 75%);
+    background-size: 200% 100%; animation: shimmer 1.2s linear infinite;
+  }
+
+  /* Yearly trend chart: line draws itself in */
+  #spark svg { width: 100%; height: auto; display: block; margin-top: 6px; }
+  #spark polyline.draw-line {
+    stroke-dasharray: 1; stroke-dashoffset: 1;
+    animation: drawLine 0.4s ease-out forwards;
+  }
+  #spark circle.dot-in { animation: pop 0.3s ease-out 0.35s both; transform-origin: center; transform-box: fill-box; }
+  .spark-legend { font-size: 11px; color: var(--note); margin-top: 4px; }
+
+  /* Compare table and top list */
+  table.mini { font-size: 12px; border-collapse: collapse; width: 100%; margin-top: 6px; }
+  table.mini th, table.mini td { padding: 4px 4px; border-bottom: 1px solid var(--divider); text-align: left; }
+  table.mini th { color: var(--muted); font-weight: 600; }
+  .top-item {
+    display: flex; justify-content: space-between; gap: 8px; width: 100%;
+    padding: 6px 8px; font-size: 12px; border: none; background: transparent;
+    color: var(--ink); border-radius: 8px; cursor: pointer; text-align: left;
+    animation: rise 0.3s ease-out both;
+    transition: background 0.2s;
+  }
+  .top-item:hover, .top-item:focus-visible { background: var(--hover-row); outline: none; }
+  .top-item span:last-child { font-weight: 600; color: var(--strong); }
+
+  /* Floating layer switcher on top of the map */
+  #floatBar {
+    position: absolute; top: 12px; left: 320px; z-index: 600;
+    display: flex; gap: 6px; flex-wrap: wrap; max-width: calc(100% - 380px);
+  }
+  .pill {
+    padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--glass); color: var(--ink);
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    box-shadow: 0 2px 8px var(--shadow);
+    transition: background 0.2s, color 0.2s, transform 0.15s, box-shadow 0.2s;
+  }
+  .pill:hover { transform: translateY(-2px); box-shadow: 0 4px 12px var(--shadow); }
+  .pill:active { transform: translateY(0) scale(0.96); }
+  .pill:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus-ring); }
+  .pill[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  /* Thin loading bar across the top of the map */
+  #loadBar {
+    position: absolute; top: 0; left: 300px; right: 0; height: 3px; z-index: 700;
+    overflow: hidden; opacity: 0; transition: opacity 0.2s ease;
+    background: transparent; pointer-events: none;
+  }
+  #loadBar::after {
+    content: ""; position: absolute; top: 0; bottom: 0; width: 40%;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    animation: sweep 0.9s ease-in-out infinite;
+  }
+  #loadBar.active { opacity: 1; }
+
+  /* Map and its controls */
+  #map { position: absolute; top: 0; bottom: 0; left: 300px; right: 0; background: var(--map-bg); }
+  .leaflet-control-zoom a {
+    border-radius: 50% !important; width: 32px !important; height: 32px !important;
+    line-height: 30px !important; color: #fff !important; background: var(--accent) !important;
+    border: none !important; margin-bottom: 6px !important;
+    transition: transform 0.15s ease, filter 0.15s ease;
+  }
+  .leaflet-control-zoom a:hover { transform: scale(1.08); }
+  .leaflet-control-zoom a:active { transform: scale(0.94); }
+  .leaflet-control-zoom { border: none !important; box-shadow: 0 2px 8px var(--shadow) !important; }
+  .leaflet-control-attribution { font-size: 10px !important; }
+
+  /* Districts fade in when a layer is drawn; hover gives a gentle highlight */
+  path.district-in { animation: districtIn 0.35s ease-out both; }
+  path.leaflet-interactive { transition: fill-opacity 0.2s ease, stroke-width 0.2s ease; }
+  path.leaflet-interactive:hover { fill-opacity: 0.98 !important; stroke-width: 1.4; }
+
+  /* Tooltips: clean card */
+  .leaflet-tooltip {
+    border: none; border-radius: 8px; padding: 6px 10px; font-size: 12px; line-height: 1.4;
+    background: var(--tip-bg); color: #fff; box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+    animation: fadeUp 0.2s ease-out;
+  }
+  .leaflet-tooltip::before { display: none; }
+
+  /* Night mode: filter the base tiles only, never the district data colours */
+  #map.night .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.95); }
+  #map.night .leaflet-control-attribution { background: rgba(15,27,45,0.8) !important; color: #94a3b8 !important; }
+  #map.night .leaflet-control-attribution a { color: #fdba74 !important; }
+
+  /* Print-only footer with the source line */
+  .print-only { display: none; }
+
+  @keyframes slideIn { from { transform: translateX(-20px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes fadeUp { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+  @keyframes districtIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes drawLine { to { stroke-dashoffset: 0; } }
+  @keyframes pop { 0% { transform: scale(0.85); opacity: 0.4; } 60% { transform: scale(1.08); opacity: 1; } 100% { transform: scale(1); } }
+  @keyframes rise { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes sweep { 0% { left: -40%; } 100% { left: 100%; } }
+  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(234, 88, 12, 0.4); } 50% { box-shadow: 0 0 0 6px rgba(234, 88, 12, 0); } }
+
+  /* ---------- Narrow screens: panel becomes a bottom sheet ---------- */
+  @media (max-width: 700px) {
+    #panel {
+      top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 48vh;
+      border-radius: 16px 16px 0 0; padding-bottom: 12px;
+      box-shadow: 0 -4px 18px var(--shadow);
+      transition: max-height 0.3s ease;
+    }
+    #panel.collapsed { max-height: 56px; overflow: hidden; }
+    #panel h3 { cursor: pointer; border-radius: 16px 16px 0 0; }
+    #panel h3::after { content: " \25B4"; font-size: 12px; opacity: 0.8; }
+    #panel.collapsed h3::after { content: " \25BE"; }
+    #map { left: 0; bottom: 0; top: 0; right: 0; }
+    #loadBar { left: 0; }
+    #floatBar { left: 12px; right: 12px; top: 10px; max-width: none; overflow-x: auto; flex-wrap: nowrap; }
+    .leaflet-control-zoom { display: none; }
+  }
+
+  /* ---------- Save as PDF (print): map and source line only ---------- */
+  @media print {
+    #panel, #floatBar, #loadBar, .leaflet-control-zoom { display: none !important; }
+    #map { position: absolute; left: 0; top: 0; right: 0; height: 90vh; }
+    .print-only { display: block; font-size: 11px; padding: 8px 12px; color: #333; }
+  }
+
+  /* Respect users who turn off animations */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
 </style>
 </head>
 <body>
+
 <div id="panel">
-  <h3>India District Weather</h3>
-  <label>Layer</label>
-  <select id="layer">
-    <option value="rain">Annual rainfall</option>
-    <option value="dry">Dryness score</option>
-    <option value="temp">Max temperature</option>
-    <option value="land">Landslide events</option>
-    <option value="type">Rainfall type (grouping)</option>
-    <option value="unusual">Unusually wet or dry year</option>
-  </select>
+  <h3 id="panelHeader">India District Weather</h3>
 
-  <label id="yearBox">Year: <b id="yearLabel">2020</b></label>
-  <input type="range" id="year" min="1901" max="2025" value="2020">
-
-  <div id="monthBox" style="display:none">
-    <label>Month: <b id="monthLabel">5</b></label>
-    <input type="range" id="month" min="1" max="12" value="5">
+  <div class="theme-row">
+    <span>Night mode</span>
+    <label class="switch">
+      <input type="checkbox" id="darkToggle" aria-label="Night mode">
+      <span class="slider"></span>
+    </label>
   </div>
 
-  <div id="legendBar"></div>
-  <div id="legendLabels"><span id="legMin"></span><span id="legMax"></span></div>
-  <div id="legendName" style="font-size:12px;margin-top:4px"></div>
+  <div class="section">
+    <label for="search">Find a district or state</label>
+    <input type="search" id="search" placeholder="Type at least 2 letters" autocomplete="off">
+    <div id="searchResults"></div>
+  </div>
+
+  <div class="section">
+    <label for="layer">Layer</label>
+    <select id="layer" class="sr-only">
+      <option value="rain">Annual rainfall</option>
+      <option value="dry">Dryness score</option>
+      <option value="temp">Max temperature</option>
+      <option value="land">Landslide events</option>
+      <option value="type">Rainfall type (grouping)</option>
+      <option value="unusual">Unusually wet or dry year</option>
+    </select>
+  </div>
+
+  <div class="section" id="yearBox">
+    <label>Year: <b id="yearLabel">2020</b></label>
+    <div class="year-row">
+      <input type="range" id="year" min="1901" max="2025" value="2020" aria-label="Year">
+      <button class="icon-btn" id="playBtn" type="button" title="Play years" aria-label="Play years">&#9654;</button>
+    </div>
+  </div>
+
+  <div class="section" id="monthBox" style="display:none">
+    <label>Month: <b id="monthLabel">5</b></label>
+    <input type="range" id="month" min="1" max="12" value="5" aria-label="Month">
+  </div>
+
+  <div class="section">
+    <div id="legendBar"></div>
+    <div id="legendLabels">
+      <span class="badge" id="legMin"></span>
+      <span class="badge" id="legMax"></span>
+    </div>
+    <div id="legendName"></div>
+    <div class="muted-note">Grey areas outside India's administration (dashed) have no data. They are shown for context only.</div>
+  </div>
+
+  <div class="section">
+    <div class="check-row">
+      <span>Stronger district borders</span>
+      <label class="switch">
+        <input type="checkbox" id="borderToggle" aria-label="Stronger district borders">
+        <span class="slider"></span>
+      </label>
+    </div>
+    <div class="button-row">
+      <button class="soft-btn" id="topBtn" type="button" aria-pressed="false">Top 10 this year</button>
+      <button class="soft-btn" id="printBtn" type="button">Save as PDF</button>
+    </div>
+    <div id="topList"></div>
+  </div>
 
   <hr>
-  <div id="info">Click a district for details.</div>
+  <div id="info">Click a district for details. Hold Shift and click a second district to compare.</div>
 </div>
+
+<div id="loadBar"></div>
+<div id="floatBar" role="group" aria-label="Choose a layer"></div>
 <div id="map"></div>
+<div class="print-only">Source: IMD gridded rainfall and temperature, GADM 4.1 boundaries, Natural Earth 5.1.0 disputed areas, NASA Global Landslide Catalog, Open-Meteo. Historical and reported values, not a forecast.</div>
 
 <script>
-const map = L.map('map').setView([22.5, 80], 5);
+const map = L.map('map', { zoomControl: false }).setView([22.5, 80], 5);
+L.control.zoom({ position: 'topright' }).addTo(map);
+
+/* ---------- Basemap ----------
+   OpenStreetMap: no key needed. Night mode is a CSS filter on this same layer. */
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  attribution: '&copy; OpenStreetMap'
+  attribution: '&copy; OpenStreetMap contributors',
+  maxZoom: 19
 }).addTo(map);
 
+/* ---------- Small helpers ---------- */
+function safeGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+function safeSet(key, val) { try { localStorage.setItem(key, val); } catch (e) { /* storage unavailable */ } }
+function $(id) { return document.getElementById(id); }
+
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) return null;
+  return r.json();
+}
+
+/* Restart a CSS animation on an element */
+function replayClass(el, cls) {
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
+}
+
+/* ---------- Theme ---------- */
+const systemDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+let geoLayer = null;
+let currentStyle = null;
+let strongBorders = false;
+let searchKeys = new Set();   // GID_2 codes of districts matched by the search box
+
+function isDark() {
+  const t = document.documentElement.getAttribute('data-theme');
+  if (t === 'dark') return true;
+  if (t === 'light') return false;
+  return systemDark ? systemDark.matches : false;
+}
+
+/* Re-apply the district styles (theme, borders, search highlight) */
+function refreshStyles() {
+  if (geoLayer && currentStyle) geoLayer.eachLayer(l => l.setStyle(currentStyle(l.feature)));
+}
+
+function applyTheme() {
+  $('map').classList.toggle('night', isDark());
+  $('darkToggle').checked = isDark();
+  refreshStyles();
+}
+
+$('darkToggle').addEventListener('change', e => {
+  const next = e.target.checked ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', next);
+  safeSet('weatherMapTheme', next);
+  applyTheme();
+});
+
+const savedTheme = safeGet('weatherMapTheme');
+if (savedTheme === 'dark' || savedTheme === 'light') {
+  document.documentElement.setAttribute('data-theme', savedTheme);
+}
+if (systemDark && systemDark.addEventListener) {
+  systemDark.addEventListener('change', () => {
+    if (!document.documentElement.getAttribute('data-theme')) applyTheme();
+  });
+}
+
+/* ---------- Scales and labels ---------- */
 const SCALES = {
   rain: { min: 0,  max: 3000, stops: ['#f7fbff', '#6baed6', '#08306b'], name: 'Annual rainfall (mm)' },
   dry:  { min: 0,  max: 1,    stops: ['#fff5eb', '#fd8d3c', '#7f2704'], name: 'Dryness: relative ranking across India (not absolute)' },
-  temp: { min: 10, max: 45,   stops: ['#2b83ba', '#ffffbf', '#d7191c'], name: 'Max temperature (°C), 1° grid' },
+  temp: { min: 10, max: 45,   stops: ['#2b83ba', '#ffffbf', '#d7191c'], name: 'Max temperature (°C), 1° grid. Leh and Kargil are high altitude and smoothed by the grid' },
   land: { min: 0,  max: 20,   stops: ['#fff7fb', '#bdc9e1', '#810f7c'], name: 'Reported landslide events in the year (news-based, incomplete)' },
   type: { cat: true, name: 'Rainfall type: statistical grouping of the 1951-2020 monthly pattern, not a forecast', legend: '' },
   unusual: { cat: true, name: 'Year compared with the 1991-2020 normal range (10th to 90th percentile)', legend: 'Blue: unusually wet. Brown: unusually dry. Grey: within normal range.' }
@@ -71,25 +479,37 @@ const FLAG_TEXT = {
   'within normal range': 'Within the 1991 to 2020 normal range'
 };
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const LAYER_NAMES = {
+  rain: 'Annual rainfall', dry: 'Dryness score', temp: 'Max temperature',
+  land: 'Landslide events', type: 'Rainfall type', unusual: 'Wet or dry year'
+};
+const ACCENT_HEX = '#ea580c';   // used inside SVG and search outlines, which cannot read CSS variables here
 
-let boundaries = null, geoLayer = null, profileRows = [];
+/* Labels for grey areas outside India's administration (neutral wording).
+   Keys match the "name" property written by the scripts. */
+const EXT_LABELS = {
+  'Gilgit-Baltistan': 'Gilgit-Baltistan (administered by Pakistan, claimed by India)',
+  'Aksai Chin': 'Aksai Chin (administered by China, claimed by India)'
+};
+function extLabel(f) {
+  const p = f.properties || {};
+  return EXT_LABELS[p.name] || p.label || p.name || 'Area outside India administration';
+}
+
+/* ---------- Data state ---------- */
+let boundaries = null, profileRows = [];
 let rainData = {}, dryData = {}, tempData = {}, landData = {}, typeData = {}, unusualData = {};
+let layerByKey = {};          // GID_2 -> Leaflet layer, for search and top list
+let compareList = [];         // up to two district property objects
+let sparkCache = {};          // GID_2 -> array of { year, mm, normal }
+let rendering = false;
+let playTimer = null;
 
-async function getJSON(url) {
-  const r = await fetch(url);
-  if (!r.ok) return null;
-  return r.json();
-}
-
-function hexToRgb(h) {
-  return [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16));
-}
-
+function hexToRgb(h) { return [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16)); }
 function mix(a, b, t) {
   const pa = hexToRgb(a), pb = hexToRgb(b);
   return 'rgb(' + pa.map((x, i) => Math.round(x + (pb[i] - x) * t)).join(',') + ')';
 }
-
 function colorFor(v, sc) {
   if (v === null || v === undefined || isNaN(v)) return '#cccccc';
   let t = (v - sc.min) / (sc.max - sc.min);
@@ -98,12 +518,11 @@ function colorFor(v, sc) {
   const seg = Math.min(n - 1, Math.floor(t * n));
   return mix(sc.stops[seg], sc.stops[seg + 1], t * n - seg);
 }
-
 function currentState() {
   return {
-    layer: document.getElementById('layer').value,
-    year: +document.getElementById('year').value,
-    month: +document.getElementById('month').value
+    layer: $('layer').value,
+    year: +$('year').value,
+    month: +$('month').value
   };
 }
 
@@ -137,7 +556,8 @@ function valueOf(p, s) {
   if (s.layer === 'rain') return rainData[p.match_key];
   if (s.layer === 'dry') return dryData[p.match_key] ? dryData[p.match_key].dryness_score : null;
   if (s.layer === 'land') return landData[p.GID_2];
-  return tempData[p.GID_2];
+  if (s.layer === 'temp') return tempData[p.GID_2];
+  return null;
 }
 
 function fillFor(p, s, sc) {
@@ -149,9 +569,35 @@ function fillFor(p, s, sc) {
   return colorFor(valueOf(p, s), sc);
 }
 
+/* Hover card text: the value for the current layer */
+function tipValue(p, s) {
+  if (s.layer === 'rain') {
+    const v = rainData[p.match_key];
+    return (v === null || v === undefined) ? 'No data' : `${Math.round(v)} mm`;
+  }
+  if (s.layer === 'dry') {
+    const d = dryData[p.match_key];
+    return d ? `Dryness score ${d.dryness_score}` : 'No data';
+  }
+  if (s.layer === 'temp') {
+    const v = tempData[p.GID_2];
+    return (v === null || v === undefined) ? 'No data' : `${v} °C`;
+  }
+  if (s.layer === 'land') {
+    const v = landData[p.GID_2];
+    return (v === null || v === undefined) ? 'No data' : `${v} reported events`;
+  }
+  if (s.layer === 'type') {
+    const t = typeData[p.GID_2];
+    return t ? `Rainfall type ${t}` : 'No data';
+  }
+  const u = unusualData[p.GID_2];
+  return u ? (FLAG_TEXT[u.flag] || u.flag) : 'No data';
+}
+
 function drawLegend(sc) {
-  const bar = document.getElementById('legendBar');
-  const labels = document.getElementById('legendLabels');
+  const bar = $('legendBar');
+  const labels = $('legendLabels');
   if (sc.cat) {
     bar.style.display = 'none';
     labels.style.display = 'none';
@@ -159,34 +605,154 @@ function drawLegend(sc) {
     bar.style.display = 'block';
     labels.style.display = 'flex';
     bar.style.background = `linear-gradient(to right, ${sc.stops.join(',')})`;
-    document.getElementById('legMin').textContent = sc.min;
-    document.getElementById('legMax').textContent = sc.max + '+';
+    $('legMin').textContent = sc.min;
+    $('legMax').textContent = sc.max + '+';
+    replayClass($('legMin'), 'pop');
+    replayClass($('legMax'), 'pop');
   }
   const extra = sc.legend ? ' ' + sc.legend : '';
-  document.getElementById('legendName').textContent = sc.name + extra + '  (grey = no data)';
+  $('legendName').textContent = sc.name + extra + '  (grey = no data)';
 }
 
+/* Layer pills mirror the hidden select, so the code path is the same */
+function buildLayerPills() {
+  const bar = $('floatBar');
+  bar.innerHTML = '';
+  Array.from($('layer').options).forEach(opt => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pill';
+    b.dataset.value = opt.value;
+    b.textContent = LAYER_NAMES[opt.value] || opt.textContent;
+    b.setAttribute('aria-pressed', opt.value === $('layer').value ? 'true' : 'false');
+    b.addEventListener('click', () => {
+      $('layer').value = opt.value;
+      $('layer').dispatchEvent(new Event('change'));
+    });
+    bar.appendChild(b);
+  });
+}
+function syncLayerPills() {
+  document.querySelectorAll('#floatBar .pill').forEach(b => {
+    b.setAttribute('aria-pressed', b.dataset.value === $('layer').value ? 'true' : 'false');
+  });
+}
+
+/* ---------- Map rendering ---------- */
 async function render() {
-  const s = currentState();
-  await loadData(s);
-  if (geoLayer) map.removeLayer(geoLayer);
-  const sc = SCALES[s.layer];
-  geoLayer = L.geoJSON(boundaries, {
-    style: f => ({
-      fillColor: fillFor(f.properties, s, sc),
-      color: '#444', weight: 0.4, fillOpacity: 0.85
-    }),
-    onEachFeature: (f, layer) => {
-      layer.bindTooltip(`${f.properties.district}, ${f.properties.state}`);
-      layer.on('click', () => showInfo(f.properties, s));
-    }
-  }).addTo(map);
-  drawLegend(sc);
+  if (rendering) return;
+  rendering = true;
+  $('loadBar').classList.add('active');
+  try {
+    const s = currentState();
+    await loadData(s);
+    if (geoLayer) map.removeLayer(geoLayer);
+    layerByKey = {};
+    const sc = SCALES[s.layer];
+
+    currentStyle = f => {
+      const hit = searchKeys.has(f.properties.GID_2);   // matched by the search box
+      return {
+        fillColor: fillFor(f.properties, s, sc),
+        color: hit ? ACCENT_HEX : (isDark() ? '#0b1220' : '#444'),
+        weight: hit ? 2.4 : (strongBorders ? 1.6 : 0.4),
+        fillOpacity: 0.85,
+        className: 'district-in'
+      };
+    };
+
+    geoLayer = L.geoJSON(boundaries, {
+      style: f => currentStyle(f),
+      onEachFeature: (f, layer) => {
+        layerByKey[f.properties.GID_2] = layer;
+        layer.bindTooltip(() => `<b>${f.properties.district}</b>, ${f.properties.state}<br>${tipValue(f.properties, currentState())}`,
+          { sticky: true });
+        layer.on('click', e => {
+          const st = currentState();
+          if (e.originalEvent && e.originalEvent.shiftKey) addToCompare(f.properties);
+          else { compareList = [f.properties]; showInfo(f.properties, st); }
+        });
+      }
+    }).addTo(map);
+    drawLegend(sc);
+    setControls();
+    if ($('topList').dataset.open === '1') renderTop();
+  } finally {
+    rendering = false;
+    $('loadBar').classList.remove('active');
+  }
+}
+
+/* ---------- Search ---------- */
+/* Outline every matching district on the map (empty list clears the outlines) */
+function setSearchHighlight(keys) {
+  searchKeys = new Set(keys);
+  refreshStyles();
+}
+
+function runSearch(q) {
+  const box = $('searchResults');
+  box.innerHTML = '';
+  q = q.trim().toLowerCase();
+  if (q.length < 2 || !boundaries) {
+    setSearchHighlight([]);
+    return [];
+  }
+  const all = boundaries.features
+    .map(f => f.properties)
+    .filter(p => (p.district + ' ' + p.state).toLowerCase().includes(q));
+  setSearchHighlight(all.map(p => p.GID_2));
+
+  const hits = all.slice(0, 8);
+  hits.forEach(p => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'search-hit';
+    b.textContent = `${p.district}, ${p.state}`;
+    b.addEventListener('click', () => goToDistrict(p));
+    box.appendChild(b);
+  });
+  if (!all.length) {
+    box.innerHTML = '<div class="muted-note">No match in the 676 districts.</div>';
+  } else {
+    const note = document.createElement('div');
+    note.className = 'muted-note';
+    note.textContent = all.length > 8
+      ? `${all.length} matching districts outlined on the map. Showing the first 8.`
+      : `${all.length} matching district${all.length > 1 ? 's' : ''} outlined on the map.`;
+    box.appendChild(note);
+  }
+  return all;
+}
+
+function goToDistrict(p) {
+  const layer = layerByKey[p.GID_2];
+  if (layer) map.fitBounds(layer.getBounds(), { maxZoom: 7, animate: true });
+  compareList = [p];
+  showInfo(p, currentState());
+}
+
+$('search').addEventListener('input', e => runSearch(e.target.value));
+$('search').addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    const hits = runSearch(e.target.value);
+    if (hits.length) goToDistrict(hits[0]);
+  }
+});
+
+/* ---------- Details panel ---------- */
+function skeletonHtml() {
+  return '<div class="skeleton" style="width:70%"></div><div class="skeleton" style="width:90%"></div><div class="skeleton" style="width:55%"></div>';
+}
+
+function setInfo(html) {
+  const info = $('info');
+  info.innerHTML = html;
+  replayClass(info, 'fade');
 }
 
 async function showInfo(p, s) {
-  const info = document.getElementById('info');
-  info.innerHTML = `<b>${p.district}</b>, ${p.state}<br>Loading...`;
+  setInfo(`<b>${p.district}</b>, ${p.state}${skeletonHtml()}`);
   let html = `<b>${p.district}</b>, ${p.state}<br>`;
 
   if (s.layer === 'rain' || s.layer === 'dry') {
@@ -206,9 +772,14 @@ async function showInfo(p, s) {
   }
   if (s.layer === 'temp') {
     const v = tempData[p.GID_2];
-    html += v !== null && v !== undefined
+    html += (v !== null && v !== undefined)
       ? `${MONTHS[s.month - 1]} ${s.year} max temp: <b>${v} °C</b><br>`
       : `No temperature for ${MONTHS[s.month - 1]} ${s.year}<br>`;
+    if (/Leh|Kargil/i.test(p.district)) {
+      html += `<div style="font-size:11px;color:var(--warn);margin-top:6px">High-altitude district. ` +
+              `The 1 degree grid smooths winter minimums, so values can be warmer than local ` +
+              `observations. Not for cold-season decisions.</div>`;
+    }
   }
   if (s.layer === 'land') {
     const L = await getJSON(`/landslides/${encodeURIComponent(p.GID_2)}?year_from=2007&year_to=2017`);
@@ -217,14 +788,14 @@ async function showInfo(p, s) {
       html += `Events in ${s.year}: <b>${yr ? yr.events : 0}</b><br>` +
               `Total 2007 to 2017: <b>${L.total_events}</b><br>`;
       if (L.recent_events.length) {
-        html += `<br><b>Recent events (2007 to 2017)</b><table style="font-size:12px">` +
+        html += `<br><b>Recent events (2007 to 2017)</b><table class="mini">` +
           L.recent_events.map(e =>
             `<tr><td>${e.event_date}</td><td>${e.landslide_category}</td></tr>`).join('') +
           `</table>`;
       } else {
         html += `No recorded events.<br>`;
       }
-      html += `<div style="font-size:11px;color:#666;margin-top:6px">Source: NASA Global Landslide Catalog ` +
+      html += `<div class="muted-note">Source: NASA Global Landslide Catalog ` +
               `(news and reports). Counts reflect reporting, not hazard alone.</div>`;
     }
   }
@@ -235,7 +806,7 @@ async function showInfo(p, s) {
       html += `<b>Rainfall type ${t}</b><br>` +
               `Peak month: ${prof ? prof.peak_month : '-'}<br>` +
               `Average share of rain in June to September: ${prof ? prof.share_jun_sep_pct : '-'}%<br>` +
-              `<div style="font-size:11px;color:#666;margin-top:6px">Statistical grouping of the 1951 to 2020 ` +
+              `<div class="muted-note">Statistical grouping of the 1951 to 2020 ` +
               `monthly pattern. Not a forecast. Source: IMD gridded rainfall, processed for this app.</div>`;
     } else {
       html += `No rainfall type (incomplete record for this district).<br>`;
@@ -247,38 +818,203 @@ async function showInfo(p, s) {
       html += `Year ${s.year}: <b>${u.annual_mm} mm</b><br>` +
               `Normal range 1991 to 2020 (10th to 90th percentile): ${u.p10_mm} to ${u.p90_mm} mm<br>` +
               `<b>${FLAG_TEXT[u.flag] || u.flag}</b><br>` +
-              `<div style="font-size:11px;color:#666;margin-top:6px">Historical comparison, not a forecast. ` +
+              `<div class="muted-note">Historical comparison, not a forecast. ` +
               `Source: IMD gridded rainfall, processed for this app.</div>`;
     } else {
       html += `No complete rainfall record for ${s.year}.<br>`;
     }
   }
 
-  // Live forecast
-  const f = await getJSON(`/live/${encodeURIComponent(p.GID_2)}`);
-  if (f) {
-    html += `<hr><b>Live weather now</b><br>` +
-            `${f.current.temp_c} °C, humidity ${f.current.humidity_pct}%<br>` +
-            `${f.current.condition}, rain ${f.current.rain_mm} mm<br>` +
-            `<table style="font-size:12px;margin-top:6px;border-collapse:collapse">` +
-            `<tr><th align="left">Day</th><th>Max</th><th>Min</th><th>Rain</th><th align="left">Sky</th></tr>` +
-            f.daily.map(d =>
-              `<tr><td>${d.date.slice(5)}</td><td align="center">${d.max_c}°</td>` +
-              `<td align="center">${d.min_c}°</td><td align="center">${d.rain_mm}</td>` +
-              `<td>${d.condition}</td></tr>`).join('') +
-            `</table>` +
-            `<div style="font-size:11px;color:#666;margin-top:6px">${f.attribution}. ` +
-            `Updated ${f.fetched_at}, refreshes every ${f.cache_minutes} min.</div>`;
-  } else {
-    html += `<hr>Live forecast unavailable right now.`;
+  // Yearly trend chart (rainfall layers only)
+  if (s.layer === 'rain' || s.layer === 'dry') {
+    html += `<div id="spark">${skeletonHtml()}</div>`;
   }
 
-  info.innerHTML = html;
+  // Live forecast
+  html += `<div id="live">${skeletonHtml()}</div>`;
+  setInfo(html);
+
+  if (s.layer === 'rain' || s.layer === 'dry') loadSpark(p, s.year);
+  loadLive(p);
 }
 
+async function loadLive(p) {
+  const f = await getJSON(`/live/${encodeURIComponent(p.GID_2)}`);
+  const el = $('live');
+  if (!el) return;
+  if (!f) {
+    el.innerHTML = `<hr>Live forecast unavailable right now.`;
+    return;
+  }
+  el.innerHTML = `<hr><b>Live weather now</b><br>` +
+    `${f.current.temp_c} °C, humidity ${f.current.humidity_pct}%<br>` +
+    `${f.current.condition}, rain ${f.current.rain_mm} mm<br>` +
+    `<table class="mini">` +
+    `<tr><th>Day</th><th>Max</th><th>Min</th><th>Rain</th><th>Sky</th></tr>` +
+    f.daily.map(d =>
+      `<tr><td>${d.date.slice(5)}</td><td>${d.max_c}°</td>` +
+      `<td>${d.min_c}°</td><td>${d.rain_mm}</td>` +
+      `<td>${d.condition}</td></tr>`).join('') +
+    `</table>` +
+    `<div class="muted-note">${f.attribution}. ` +
+    `Updated ${f.fetched_at}, refreshes every ${f.cache_minutes} min.</div>`;
+}
+
+/* Yearly rainfall trend, 1991 to 2025, with the 1991-2020 normal as a dashed line */
+async function loadSpark(p, year) {
+  const el = $('spark');
+  if (!el) return;
+  if (!sparkCache[p.GID_2]) {
+    const years = [];
+    for (let y = 1991; y <= 2025; y++) years.push(y);
+    const rows = await Promise.all(years.map(y =>
+      getJSON(`/compare/${encodeURIComponent(p.match_key)}?year=${y}`)));
+    sparkCache[p.GID_2] = rows.map((c, i) => ({
+      year: years[i],
+      mm: c ? c.this_year_mm : null,
+      normal: c ? c.normal_1991_2020_mm : null
+    }));
+  }
+  const data = sparkCache[p.GID_2];
+  const pts = data.filter(d => d.mm !== null && d.mm !== undefined);
+  const normal = (data.find(d => d.normal !== null) || {}).normal;
+  if (!pts.length || normal === undefined) {
+    el.innerHTML = `<div class="muted-note">No yearly rainfall series for this district.</div>`;
+    return;
+  }
+  const W = 260, H = 80, pad = 6;
+  const vals = pts.map(d => d.mm).concat([normal]);
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  const span = (hi - lo) || 1;
+  const x = y => pad + (y - 1991) / (2025 - 1991) * (W - 2 * pad);
+  const yv = v => H - pad - (v - lo) / span * (H - 2 * pad);
+  const line = pts.map(d => `${x(d.year).toFixed(1)},${yv(d.mm).toFixed(1)}`).join(' ');
+  const ny = yv(normal).toFixed(1);
+  const cur = pts.find(d => d.year === year);
+  const dot = cur ? `<circle class="dot-in" cx="${x(year).toFixed(1)}" cy="${yv(cur.mm).toFixed(1)}" r="3.5" fill="${ACCENT_HEX}"/>` : '';
+  el.innerHTML =
+    `<b>Yearly rainfall, 1991 to 2025</b>` +
+    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Yearly rainfall trend">` +
+    `<line x1="${pad}" x2="${W - pad}" y1="${ny}" y2="${ny}" stroke="#888" stroke-dasharray="4 3" stroke-width="1"/>` +
+    `<polyline class="draw-line" pathLength="1" points="${line}" fill="none" stroke="${ACCENT_HEX}" stroke-width="1.6"/>` +
+    dot + `</svg>` +
+    `<div class="spark-legend">Solid line: yearly total (mm). Dashed line: 1991 to 2020 normal (${normal} mm).</div>`;
+}
+
+/* ---------- Compare (Shift + click) ---------- */
+function addToCompare(p) {
+  if (compareList.find(q => q.GID_2 === p.GID_2)) return;
+  compareList.push(p);
+  if (compareList.length > 2) compareList.shift();
+  if (compareList.length === 1) showInfo(p, currentState());
+  else showCompare();
+}
+
+async function showCompare() {
+  const s = currentState();
+  setInfo(`<b>Comparing two districts</b>${skeletonHtml()}`);
+  const rows = await Promise.all(compareList.map(p =>
+    getJSON(`/compare/${encodeURIComponent(p.match_key)}?year=${s.year}`)));
+  let html = `<b>Comparing ${s.year}</b><table class="mini"><tr><th></th>` +
+    compareList.map(p => `<th>${p.district}</th>`).join('') + `</tr>` +
+    `<tr><td>State</td>${compareList.map(p => `<td>${p.state}</td>`).join('')}</tr>` +
+    `<tr><td>Year total</td>${rows.map(c => `<td>${c ? c.this_year_mm + ' mm' : 'No data'}</td>`).join('')}</tr>` +
+    `<tr><td>Normal 1991-2020</td>${rows.map(c => `<td>${c ? c.normal_1991_2020_mm + ' mm' : '-'}</td>`).join('')}</tr>` +
+    `<tr><td>Departure</td>${rows.map(c => `<td>${c ? c.departure_from_normal_pct + '%' : '-'}</td>`).join('')}</tr>` +
+    `</table>` +
+    `<div class="muted-note">Historical comparison, not a forecast. Source: IMD gridded rainfall, processed for this app. ` +
+    `Shift + click a third district to replace the first one.</div>`;
+  setInfo(html);
+}
+
+/* ---------- Top 10 list ---------- */
+function renderTop() {
+  const s = currentState();
+  const box = $('topList');
+  if (!['rain', 'dry', 'temp', 'land'].includes(s.layer)) {
+    box.innerHTML = '<div class="muted-note">Top list is not available for this layer.</div>';
+    return;
+  }
+  const items = boundaries.features
+    .map(f => ({ p: f.properties, v: valueOf(f.properties, s) }))
+    .filter(x => x.v !== null && x.v !== undefined && !isNaN(x.v))
+    .sort((a, b) => b.v - a.v)
+    .slice(0, 10);
+  if (!items.length) {
+    box.innerHTML = '<div class="muted-note">No values for this layer and year.</div>';
+    return;
+  }
+  const unit = s.layer === 'rain' ? ' mm' : s.layer === 'temp' ? ' °C' : s.layer === 'land' ? ' events' : '';
+  box.innerHTML = '';
+  items.forEach((x, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'top-item';
+    b.style.animationDelay = (i * 40) + 'ms';   // rows rise one after another
+    const v = s.layer === 'rain' ? Math.round(x.v) : x.v;
+    b.innerHTML = `<span>${i + 1}. ${x.p.district}, ${x.p.state}</span><span>${v}${unit}</span>`;
+    b.addEventListener('click', () => goToDistrict(x.p));
+    box.appendChild(b);
+  });
+  const note = document.createElement('div');
+  note.className = 'muted-note';
+  note.textContent = 'Highest values for this layer and year. The dryness score is a relative ranking, not an absolute measure.';
+  box.appendChild(note);
+}
+
+$('topBtn').addEventListener('click', () => {
+  const box = $('topList');
+  const open = box.dataset.open !== '1';
+  box.dataset.open = open ? '1' : '0';
+  $('topBtn').setAttribute('aria-pressed', open ? 'true' : 'false');
+  if (open) renderTop(); else box.innerHTML = '';
+});
+
+/* ---------- Year playback ---------- */
+function setYear(v) {
+  const yr = $('year');
+  const min = +yr.min, max = +yr.max;
+  const nv = Math.max(min, Math.min(max, v));
+  yr.value = nv;
+  $('yearLabel').textContent = nv;
+  return nv;
+}
+
+function stepYearBy(d) {
+  if (rendering) return;
+  const yr = $('year');
+  const next = +yr.value + d;
+  if (next < +yr.min || next > +yr.max) return;
+  setYear(next);
+  render();
+}
+
+function togglePlay() {
+  const btn = $('playBtn');
+  if (playTimer) {
+    clearInterval(playTimer);
+    playTimer = null;
+    btn.classList.remove('playing');
+    btn.innerHTML = '&#9654;';
+    btn.setAttribute('aria-label', 'Play years');
+    return;
+  }
+  btn.classList.add('playing');
+  btn.innerHTML = '&#10074;&#10074;';
+  btn.setAttribute('aria-label', 'Pause years');
+  playTimer = setInterval(() => {
+    if (rendering) return;
+    const yr = $('year');
+    if (+yr.value >= +yr.max) { togglePlay(); return; }
+    stepYearBy(1);
+  }, 900);
+}
+$('playBtn').addEventListener('click', togglePlay);
+
+/* ---------- Controls ---------- */
 function setControls() {
-  const layer = document.getElementById('layer').value;
-  const year = document.getElementById('year');
+  const layer = $('layer').value;
+  const year = $('year');
   let minY = 1901, maxY = 2025;
   if (layer === 'temp') minY = 1951;
   if (layer === 'land') { minY = 2007; maxY = 2017; }
@@ -286,23 +1022,79 @@ function setControls() {
   year.max = maxY;
   if (+year.value < minY) year.value = minY;
   if (+year.value > maxY) year.value = maxY;
-  document.getElementById('yearLabel').textContent = year.value;
+  $('yearLabel').textContent = year.value;
   const noYear = layer === 'dry' || layer === 'type';
-  document.getElementById('yearBox').style.display = noYear ? 'none' : 'block';
-  year.style.display = noYear ? 'none' : 'block';
-  document.getElementById('monthBox').style.display = layer === 'temp' ? 'block' : 'none';
+  $('yearBox').style.display = noYear ? 'none' : 'block';
+  $('monthBox').style.display = layer === 'temp' ? 'block' : 'none';
+  if (noYear && playTimer) togglePlay();
+  syncLayerPills();
 }
 
-document.getElementById('layer').addEventListener('change', () => { setControls(); render(); });
-document.getElementById('year').addEventListener('input', e =>
-  document.getElementById('yearLabel').textContent = e.target.value);
-document.getElementById('year').addEventListener('change', render);
-document.getElementById('month').addEventListener('input', e =>
-  document.getElementById('monthLabel').textContent = e.target.value);
-document.getElementById('month').addEventListener('change', render);
+$('layer').addEventListener('change', () => {
+  if (playTimer) togglePlay();
+  setControls();
+  render();
+});
+$('year').addEventListener('input', e => { $('yearLabel').textContent = e.target.value; });
+$('year').addEventListener('change', () => render());
+$('month').addEventListener('input', e => { $('monthLabel').textContent = e.target.value; });
+$('month').addEventListener('change', () => render());
 
+$('borderToggle').addEventListener('change', e => {
+  strongBorders = e.target.checked;
+  refreshStyles();
+});
+
+$('printBtn').addEventListener('click', () => window.print());
+
+/* Keyboard: left and right arrows step the year when no field has focus; Esc clears */
+document.addEventListener('keydown', e => {
+  const tag = (e.target.tagName || '').toLowerCase();
+  const typing = tag === 'input' || tag === 'select' || tag === 'textarea';
+  if (e.key === 'Escape') {
+    compareList = [];
+    $('search').value = '';
+    $('searchResults').innerHTML = '';
+    setSearchHighlight([]);
+    setInfo('Click a district for details. Hold Shift and click a second district to compare.');
+    return;
+  }
+  if (typing) return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); stepYearBy(-1); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); stepYearBy(1); }
+});
+
+/* Mobile: tap the header to collapse or open the bottom sheet */
+$('panelHeader').addEventListener('click', () => {
+  if (window.matchMedia('(max-width: 700px)').matches) {
+    $('panel').classList.toggle('collapsed');
+  }
+});
+
+/* ---------- Start up ---------- */
 (async () => {
+  applyTheme();
+  buildLayerPills();
+
   boundaries = await getJSON('/boundaries');
+
+  // Grey, dashed, context only (no data): Gilgit-Baltistan, Aksai Chin, etc.
+  const ext = await getJSON('/external-boundaries');
+  if (ext && ext.features.length) {
+    L.geoJSON(ext, {
+      style: { fillColor: '#cccccc', color: '#666', weight: 0.8, fillOpacity: 0.6, dashArray: '4 3' },
+      onEachFeature: (f, layer) => {
+        const label = extLabel(f);
+        layer.bindTooltip(label);
+        layer.on('click', () => {
+          setInfo(`<b>${label}</b><br>` +
+            `No historical data here. IMD data covers only areas India administers. ` +
+            `Shown for context; labels do not imply a position on sovereignty.`);
+        });
+      }
+    }).addTo(map);
+  }
+
   profileRows = await getJSON('/rainfall-types') || [];
   SCALES.type.legend = profileRows.map(r =>
     `Type ${r.rainfall_type}: ${r.peak_month} peak, ${r.share_jun_sep_pct}% in June to September (${r.districts} districts).`
